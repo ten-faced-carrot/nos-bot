@@ -1,6 +1,8 @@
+import config
+import nextcord
 from utils import db, best
 
-async def find_matches(gid, mode, user_id):
+async def find_matches(gid, mode, user_id, client: nextcord.Client):
     cur = await db.raw_execute("""
     SELECT DISTINCT 
         users.id, games.name, games.id, notifications.kind, notifications.foreign_id FROM users 
@@ -28,6 +30,10 @@ async def find_matches(gid, mode, user_id):
             {
                 "operator": "PREDICATE",
                 "name": "owns_game",
+            },
+            {
+                "operator": "PREDICATE",
+                "name": "presence_matches"
             },
             {
                 "operator": "NOT",
@@ -63,6 +69,7 @@ async def find_matches(gid, mode, user_id):
         ],
     }
     context = {}
+    presences = ["online", "idle", "dnd", "offline"]
     for (user, game_name, game_id, foreign_kind, foreign_id) in cur:
         if user not in context: # Jesus fucking christ this is miserable
             context[user] = {
@@ -71,11 +78,18 @@ async def find_matches(gid, mode, user_id):
     "likes_genre": False,
     "likes_game": False,
     "likes_gamemode": False,
-    "user_excluded": []
+    "user_excluded": [],
+    "presence_matches": False
 }
+        user_object: nextcord.Member = client.get_guild(config.GUILD_ID).get_member(user)
         context[user]["excluded"] |= (
             foreign_kind == "game_exclusions"
             and game_id == foreign_id
+        )
+
+        context[user]["presence_matches"] |= (
+            foreign_kind == "presence"
+            and str(user_object.status) == presences[foreign_id]
         )
         if foreign_kind == "exclude_user":
             context[user]["user_excluded"].append(foreign_id)

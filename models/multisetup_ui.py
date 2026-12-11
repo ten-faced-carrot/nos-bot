@@ -3,6 +3,7 @@ from nextcord.ext import commands
 import asyncio
 
 from nextcord.utils import MISSING
+from nextcord.http import Route
 from utils import sessiondata, db
 
 class GenreAddUI(nextcord.ui.View):
@@ -18,7 +19,6 @@ class GenreAddUI(nextcord.ui.View):
     
     async def init(self):
         genreOptions = []
-        print("Initializinh...")
         for item in await db.raw_execute("SELECT display_name,slug FROM genres;"): 
             print(item)
             genreOptions.append(
@@ -142,11 +142,71 @@ class GameSelectView(nextcord.ui.View):
                 await db.raw_execute(f"INSERT INTO notifications(user_id, kind, foreign_id) VALUES(?, 'games', ?)", (interaction.user.id, int(item.value)))
         await interaction.followup.send(":white_check_mark:", ephemeral=True)
 
-class AvailSelect(nextcord.ui.View):
-    def __init__(self, *, options, page=0, member=None, client: commands.AutoShardedBot=None):
-        super().__init__(timeout=None)
+def build_notifications_payload(ephemeral: bool = True) -> dict:
+    """
+    Build a raw Components V2 object because nextcord hasn't integrated those yet.
+    """
+    # 32768 (1 << 15) = IS_COMPONENTS_V2 | 64 (1 << 6) = EPHEMERAL
+    flags = (1 << 15) | (1 << 6) if ephemeral else (1 << 15)
 
-    
+    return {
+        "flags": flags,
+        "components": [
+            {
+                "type": 17,  # Container (acts like the embed box)
+                "accent_color": 0x5865F2,  # Left border color (Blurple/Purple)
+                "components": [
+                    {
+                        "type": 10,  # Text Display (Markdown supported)
+                        "content": (
+                            "### 🔔 Notifications\n"
+                            "You get game pings when your Discord status is one of the ones picked below."
+                        ),
+                    },
+                    {
+                        "type": 1,  # Action Row 1 (Select Menu inside the container)
+                        "components": [
+                            {
+                                "type": 3,  # String Select
+                                "custom_id": "status_select",
+                                "placeholder": "Pick allowed statuses...",
+                                "min_values": 1,
+                                "max_values": 4,
+                                "options": [
+                                    {"label": "Online", "value": "0", "emoji": {"name": "🟢"}, "default": True},
+                                    {"label": "Idle", "value": "1", "emoji": {"name": "🌙"}, "default": True},
+                                    {"label": "Do Not Disturb", "2": "dnd", "emoji": {"name": "⛔"}},
+                                    {"label": "Offline / Invisible", "value": "3", "emoji": {"name": "⚫"}},
+                                ],
+                            }
+                        ],
+                    },
+                    {
+                        "type": 1,  # Action Row 2 (Buttons inside the container)
+                        "components": [
+                            {
+                                "type": 2,  # Button
+                                "style": 1,  # Primary (Blurple)
+                                "custom_id": "edit_schedule_btn",
+                                "label": "Edit weekly schedule",
+                                "emoji": {"name": "📅"},
+                            },
+                            {
+                                "type": 2,
+                                "style": 2,  # Secondary (Gray)
+                                "custom_id": "toggle_vc_btn",
+                                "label": "Don't ping me while I'm in a VC: OFF",
+                                "emoji": {"name": "🎧"},
+                            },
+                        ],
+                    },
+                ],
+            }
+        ],
+    }
+
+
+
 
 
 class NextButton(nextcord.ui.Button):
@@ -172,18 +232,39 @@ class PreviousButton(nextcord.ui.Button):
 
 
 
-class ExcludePlayers(nextcord.ui.View):
-    def __init__(self, member: nextcord.Member, client: commands.AutoShardedBot):
-        super().__init__()
-        self.member = member
-        self.client = client
-
-
 class MultiplayerSetup(nextcord.ui.View):
     def __init__(self, member: nextcord.Member, client: commands.AutoShardedBot):
         super().__init__()
         self.member = member
         self.client = client
+        @self.client.event
+        async def on_interaction(interaction: nextcord.Interaction):
+            # Only intercept component interactions (type 3)
+            if interaction.type != nextcord.InteractionType.component:
+                return
+
+            data = interaction.data or {}
+            custom_id = data.get("custom_id")
+
+            if custom_id == "status_select":
+                selected_values = data.get("values", [])
+                for value in data.get("options", selected_values):
+                    cur = await db.raw_execute(f"SELECT 1 FROM notifications WHERE user_id = ? AND kind = 'presence' AND foreign_id = ?", (interaction.user.id, int(value["value"]))) # TODO(db) rename notifications to preferences
+                    if cur and value["value"] not in selected_values:
+                        await db.raw_execute(f"DELETE FROM notifications WHERE user_id = ? AND kind = 'presence' AND foreign_id = ?", (interaction.user.id, int(value["value"])))
+                    elif value["value"] in selected_values and not cur:
+                        await db.raw_execute(f"INSERT INTO notifications(user_id, kind, foreign_id) VALUES(?, 'presence', ?)", (interaction.user.id, int(value["value"])))
+                    
+                await interaction.response.send_message(
+                    f"You will be pinged when your Status is either of the following: **{', '.join(selected_values)}**",
+                    ephemeral=True,
+                )
+
+            elif custom_id == "edit_schedule_btn":
+                await interaction.response.send_message("Opening schedule editor...", ephemeral=True)
+
+            elif custom_id == "toggle_vc_btn":
+                await interaction.response.send_message("Toggled VC ping setting!", ephemeral=True)
 
     @classmethod
     async def create(cls, member, client):
@@ -231,6 +312,27 @@ class MultiplayerSetup(nextcord.ui.View):
     async def gmSelect(self, _, interaction: nextcord.Interaction):
         try:
             await interaction.response.send_message("What's the vibe for today?", view=await GamemodeAddUI.create(self.member, self.client), ephemeral=True)
+        except Exception as e:
+            await interaction.response.send_message(":x:", ephemeral = True)
+            raise e
+
+
+
+    @nextcord.ui.button(label="Edit notification Preferences")
+    async def notCFG(self, _, interaction: nextcord.Interaction):
+        try:
+            route = Route(
+                "POST",
+                "/interactions/{interaction_id}/{interaction_token}/callback",
+                interaction_id=interaction.id,
+                interaction_token=interaction.token,
+            )
+            payload = {
+                "type": 4,  # CHANNEL_MESSAGE_WITH_SOURCE
+                "data": build_notifications_payload(ephemeral=True),
+            }
+            await self.client.http.request(route, json=payload)
+
         except Exception as e:
             await interaction.response.send_message(":x:", ephemeral = True)
             raise e
