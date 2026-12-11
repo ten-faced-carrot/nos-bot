@@ -1,0 +1,72 @@
+701a702
+>         self._decryptors: dict[int, dave.Decryptor] = {}
+718a720,757
+>         if self._session.has_established_group():
+>             self._set_ratchet(
+>                 user_id,
+>                 self._session.get_protocol_version(),
+>             )
+> 
+>     def get_decryptor(self, user_id: int) -> Optional[dave.Decryptor]:
+>         return self._decryptors.get(user_id)
+> 
+> 
+>     def prepare_receive_ratchets(self) -> None:
+>         if not self._session.has_established_group():
+>             return
+> 
+>         for user_id in self._recognised_users:
+>             ratchet = self._session.get_key_ratchet(str(user_id))
+> 
+>             if ratchet is None:
+>                 continue
+> 
+>             decryptor = self._decryptors.get(user_id)
+> 
+>             if decryptor is None:
+>                 decryptor = dave.Decryptor()
+>                 self._decryptors[user_id] = decryptor
+> 
+>             decryptor.transition_to_key_ratchet(ratchet)
+> 
+>             _log.debug(
+>                 "Installed DAVE receive ratchet for user %d",
+>                 user_id,
+>             )
+> 
+> 
+>     def remove_receive_ratchet(self, user_id: int) -> None:
+>         self._decryptors.pop(user_id, None)
+> 
+> 
+721d759
+<             # Ignore attempts to remove self, always recognise self within an active vc.
+724a763
+>         self.remove_receive_ratchet(user_id)
+848,849c887,888
+<         self._set_ratchet(self.voice_client.user.id, version)
+< 
+---
+>         for user_id in self._recognised_users:
+>             self._set_ratchet(user_id, version)
+900c939
+<             await self.prepare_transition(transition_id, self._session.get_protocol_version())
+---
+>             _log.debug("Successful commit with keys %s", commit_result.keys())
+901a941,946
+>             self.prepare_receive_ratchets()
+> 
+>             await self.prepare_transition(
+>                 transition_id,
+>                 self._session.get_protocol_version(),
+>             )
+917c962,968
+<             await self.prepare_transition(transition_id, self._session.get_protocol_version())
+---
+> 
+>             self.prepare_receive_ratchets()
+> 
+>             await self.prepare_transition(
+>                 transition_id,
+>                 self._session.get_protocol_version(),
+>             )

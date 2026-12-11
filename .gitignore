@@ -1,0 +1,13 @@
+**/*.zip
+.venv
+**/*.json
+**/*.env
+.env
+*.json
+*.sql
+**/__pycache__
+.vscode
+data/*
+
+*.db
+*.db.old
