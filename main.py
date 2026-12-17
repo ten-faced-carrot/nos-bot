@@ -73,9 +73,6 @@ async def on_message(message: nextcord.Message):
     await client.process_commands(message)
 
 @client.event
-async def on_message_delete(message: nextcord.Message):
-    await client.get_channel(1570894302505214124).send(f'Message deleted: \n> {message.content}\n~ {message.author}')
-@client.event
 async def on_application_command(interaction):
     print(f"Command received: {interaction.application_command.name}")
 @client.event
