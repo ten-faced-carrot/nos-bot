@@ -286,6 +286,17 @@ db.execute(junction("users", "games", "game_exclusions")) # Games a user doesn't
 db.execute(junction("emulators", "platforms", "emu_platforms"))
 db.execute(junction("emulators", "gamemodes", "emu_netplays"))
 
+db.execute("""
+CREATE TABLE IF NOT EXISTS giveaway (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id INTEGER,
+    valid_until INTEGER,
+    price TEXT NOT NULL,
+    description TEXT
+);
+""")
+
+db.execute(junction("user", "giveaway"))
 
 """
 Populate the Game modes since these should not change ever
