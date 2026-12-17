@@ -1,4 +1,6 @@
+import random
 import nextcord
+from models.giveaway import EnterGA
 import secrets
 from nextcord.ext import commands, tasks
 import os
@@ -9,7 +11,7 @@ from models.manage_vc import ManageVoiceChannel
 from models.post_stage_pings import QueryAddGMode
 from utils import igdb, sessiondata, db as db_util
 import aiosqlite
-
+import datetime
 
 load_dotenv()
 if not nextcord.opus.is_loaded():
@@ -27,10 +29,25 @@ async def update_presence():
     ]
     await client.change_presence(activity=nextcord.Activity(type=nextcord.ActivityType.watching, name=secrets.choice(presences)))
     for channel in nextcord.utils.get(client.get_guild(config.GUILD_ID).categories, id=config.VC_CATEGORY_ID).voice_channels:
-        print("Pruning dead Lobby channels")
         if channel.name.startswith("Lobby") and not channel.members:
             print(f"  Pruning {channel.name}")
             await channel.delete()
+    entries = await db_util.raw_execute("SELECT id, message_id, valid_until, winners, price FROM giveaway")
+    for gid, mid, v_until, wCount, prize in entries:
+        if v_until < datetime.datetime.now().timestamp():
+            users = await db_util.raw_execute("SELECT users_id FROM users_giveaway_rel WHERE giveaway_id = ?", (gid, ))
+            winners = random.choices(users, k=min(len(users), wCount))
+            if not winners:
+                continue
+            await db_util.raw_execute("DELETE FROM giveaway WHERE id = ?", (gid, ))
+            message = await (client.get_channel(config.GIVEAWAY_CHANNEL)).fetch_message(mid)
+            description = f":tada: Congratulations! "
+            for w in winners:
+                description += f"<@{w[0]}>, "
+            description = description.removesuffix(", ") + " won " + prize
+            await message.reply(description)
+            await message.edit(content=":warning: This giveaway has ended", view=None)
+                
 
 class VCSessionController:
     def __init__(self):
@@ -85,6 +102,11 @@ async def on_ready():
     sessiondata.twitch_token = tok
     print(list(i.name for i in client.get_all_application_commands()))
     print(client.cogs.keys())
+
+    give_aways = await db_util.raw_execute("SELECT id FROM giveaway")
+    for g in give_aways:
+        client.add_view(EnterGA(int(g[0])))
+
     return await update_presence.start()
     # TODO(refactor) move this out of on_ready into a dedicated setup program
     sessiondata.genres = await igdb.get_genres(tok)

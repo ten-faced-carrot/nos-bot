@@ -291,12 +291,17 @@ CREATE TABLE IF NOT EXISTS giveaway (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     message_id INTEGER,
     valid_until INTEGER,
+    winners INTEGER,
     price TEXT NOT NULL,
-    description TEXT
+    description TEXT,
+    hosted_by INTEGER NOT NULL,
+
+    FOREIGN KEY (hosted_by)
+        REFERENCES users(id) ON DELETE CASCADE
 );
 """)
 
-db.execute(junction("user", "giveaway"))
+db.execute(junction("users", "giveaway"))
 
 """
 Populate the Game modes since these should not change ever
