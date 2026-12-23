@@ -98,4 +98,4 @@ Relevant files:
 
 This offers a comprehensive database of ALL games, engines, platforms and genres of the Internet Gaming DataBase (IGDB). Via `/game add` you can register that you own a Game, via `/profile configure` you can change Gaming preferences for the multiplayer
 
-### 
+(TODO complete)
